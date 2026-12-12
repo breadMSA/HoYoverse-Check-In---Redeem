@@ -558,8 +558,58 @@ async function recordCodeResult(code, game, status) {
 	}
 }
 
-// Redeem a code for any supported game. Returns { success, status, data }.
+// Login cookies the redemption API reads. HoYoLAB keeps its own copy on
+// .hoyolab.com, which stays logged in while the gift sites on .hoyoverse.com
+// log out after a while.
+const LOGIN_COOKIE_NAMES = ['cookie_token_v2', 'account_mid_v2', 'account_id_v2', 'ltoken_v2', 'ltuid_v2', 'ltmid_v2'];
+
+// Copy the HoYoLAB login onto .hoyoverse.com so redemption (and the gift sites)
+// use the HoYoLAB session. Returns how many cookies were copied.
+async function syncLoginFromHoYoLAB() {
+	let copied = 0;
+	for (const name of LOGIN_COOKIE_NAMES) {
+		const all = await browser.cookies.getAll({ domain: 'hoyolab.com', name: name });
+		const src = all.find(c => c.domain === '.hoyolab.com') || all[0];
+		if (!src) continue;
+		const details = {
+			url: 'https://hoyoverse.com/',
+			domain: '.hoyoverse.com',
+			path: '/',
+			name: name,
+			value: src.value,
+			secure: true,
+			httpOnly: src.httpOnly,
+			sameSite: src.sameSite
+		};
+		if (!src.session && src.expirationDate) details.expirationDate = src.expirationDate;
+		try {
+			await browser.cookies.set(details);
+			copied++;
+		} catch (e) {
+			logToStorage(`Could not copy ${name} to .hoyoverse.com: ${e.message}`);
+		}
+	}
+	logToStorage(`Copied ${copied}/${LOGIN_COOKIE_NAMES.length} HoYoLAB login cookies to .hoyoverse.com`);
+	return copied;
+}
+
+function isNotLoggedIn(result) {
+	if (!result || result.success) return false;
+	const d = result.data || {};
+	return d.retcode === -1071 || d.reason === 'Missing required authentication cookies';
+}
+
+// Redeem a code for any supported game. If the gift-site login has expired,
+// switch to the HoYoLAB login and try once more. Returns { success, status, data }.
 async function redeemCode(game, uid, code) {
+	const first = await redeemCodeOnce(game, uid, code);
+	if (!isNotLoggedIn(first)) return first;
+	logToStorage(`Gift-site login rejected for "${code}" (${game}); retrying with HoYoLAB login`);
+	if (await syncLoginFromHoYoLAB() === 0) return first;
+	return redeemCodeOnce(game, uid, code);
+}
+
+async function redeemCodeOnce(game, uid, code) {
 	try {
 		logToStorage(`Attempting to redeem code "${code}" for ${game} (UID: ${uid})`);
 
@@ -624,7 +674,7 @@ async function redeemCode(game, uid, code) {
 
 		const reason = data.message || 'Unknown error';
 		logToStorage(`Failed to redeem code "${code}" for ${game} (UID: ${uid}) [retcode ${data.retcode}]: ${reason}`);
-		return { success: false, status: status, data: { reason: reason } };
+		return { success: false, status: status, data: { reason: reason, retcode: data.retcode } };
 	} catch (error) {
 		const errorMsg = `Error redeeming code "${code}" for ${game}: ${error.message}`;
 		logToStorage(errorMsg);

@@ -606,7 +606,9 @@ async function redeemCode(game, uid, code) {
 				'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Safari/537.36'
 			};
 
-		const response = await fetch(url.toString(), { method: 'GET', headers: headers });
+		// Browsers drop a hand-written Cookie header, so let the browser attach the
+		// hoyoverse.com login cookies itself (same as the check-in requests do).
+		const response = await fetch(url.toString(), { method: 'GET', headers: headers, credentials: 'include' });
 		const data = await response.json();
 		logToStorage(`Redemption response for "${code}" (${game}): ${JSON.stringify(data)}`);
 

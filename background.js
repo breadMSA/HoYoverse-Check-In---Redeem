@@ -356,6 +356,10 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
 		sendResponse({ success: true });
 			break;
 			
+		case "autoLoginNeedsCaptcha":
+			if (autoLoginCaptchaHandler) autoLoginCaptchaHandler();
+			break;
+
 		case "redeemCode":
 			redeemCode(message.game, message.uid, message.code).then(sendResponse);
 			return true; // Keep the messaging channel open for the asynchronous response
@@ -558,8 +562,78 @@ async function recordCodeResult(code, game, status) {
 	}
 }
 
-// Redeem a code for any supported game. Returns { success, status, data }.
+function isNotLoggedIn(result) {
+	if (!result || result.success) return false;
+	const d = result.data || {};
+	return d.retcode === -1071 || d.reason === 'Missing required authentication cookies';
+}
+
+// Log the gift site back in: open it in a background tab, where autologin.js
+// fills in the account saved in the popup, and wait for a new cookie_token_v2.
+// Resolves true once the login cookie has been renewed.
+let autoLoginRunning = null;
+let autoLoginCaptchaHandler = null;
+function autoLoginRedeemSite() {
+	if (autoLoginRunning) return autoLoginRunning;
+	autoLoginRunning = (async () => {
+		const creds = await browser.storage.local.get(['hoyolab_username', 'hoyolab_password']);
+		if (!creds.hoyolab_username || !creds.hoyolab_password) {
+			logToStorage('Gift site is logged out and no HoYoverse account is saved in the popup; cannot log in automatically');
+			return false;
+		}
+		logToStorage('Gift site is logged out; logging in automatically');
+		await browser.storage.local.set({ autoLoginUntil: Date.now() + 60000 });
+
+		let tabId = null;
+		let onChanged = null;
+		const renewed = new Promise(resolve => {
+			onChanged = info => {
+				const c = info.cookie;
+				if (!info.removed && c.name === 'cookie_token_v2' && c.domain.endsWith('hoyoverse.com')) resolve(true);
+			};
+			browser.cookies.onChanged.addListener(onChanged);
+			let timer = setTimeout(() => resolve(false), 60000);
+			// A captcha needs a person: show the tab and allow 3 minutes more
+			autoLoginCaptchaHandler = () => {
+				if (tabId !== null) browser.tabs.update(tabId, { active: true }).catch(() => {});
+				browser.storage.local.set({ autoLoginUntil: Date.now() + 180000 });
+				clearTimeout(timer);
+				timer = setTimeout(() => resolve(false), 180000);
+				logToStorage('Automatic login needs a captcha; showing the login tab');
+			};
+		});
+		try {
+			const tab = await browser.tabs.create({ url: 'https://hsr.hoyoverse.com/gift', active: false });
+			tabId = tab.id;
+			const ok = await renewed;
+			// let the site finish writing the rest of its login cookies
+			if (ok) await new Promise(r => setTimeout(r, 2000));
+			logToStorage(ok ? 'Automatic login succeeded' : 'Automatic login timed out (wrong password or a captcha is required)');
+			return ok;
+		} catch (e) {
+			logToStorage(`Automatic login failed: ${e.message}`);
+			return false;
+		} finally {
+			browser.cookies.onChanged.removeListener(onChanged);
+			autoLoginCaptchaHandler = null;
+			await browser.storage.local.remove('autoLoginUntil');
+			if (tabId !== null) browser.tabs.remove(tabId).catch(() => {});
+		}
+	})();
+	autoLoginRunning.finally(() => { autoLoginRunning = null; });
+	return autoLoginRunning;
+}
+
+// Redeem a code for any supported game. If the gift site has logged out, log it
+// back in automatically and try once more. Returns { success, status, data }.
 async function redeemCode(game, uid, code) {
+	const first = await redeemCodeOnce(game, uid, code);
+	if (!isNotLoggedIn(first)) return first;
+	if (!await autoLoginRedeemSite()) return first;
+	return redeemCodeOnce(game, uid, code);
+}
+
+async function redeemCodeOnce(game, uid, code) {
 	try {
 		logToStorage(`Attempting to redeem code "${code}" for ${game} (UID: ${uid})`);
 
@@ -624,7 +698,7 @@ async function redeemCode(game, uid, code) {
 
 		const reason = data.message || 'Unknown error';
 		logToStorage(`Failed to redeem code "${code}" for ${game} (UID: ${uid}) [retcode ${data.retcode}]: ${reason}`);
-		return { success: false, status: status, data: { reason: reason } };
+		return { success: false, status: status, data: { reason: reason, retcode: data.retcode } };
 	} catch (error) {
 		const errorMsg = `Error redeeming code "${code}" for ${game}: ${error.message}`;
 		logToStorage(errorMsg);

@@ -35,5 +35,18 @@
    ],
    "update_url": "https://clients2.google.com/service/update2/crx",
    "author": "Bread",
-   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt4o5+oAVDm6OAaSL61kEspfS//V9SGruBhADrvidaBI2KeBPJN+DjwtaWAPz1uVrim51xZQQ6ZfmQMih3aXgLAWceMvw3GnacdID+F3cjreNKiSMAq+sEBDEwXyxySNwiCik1y/4QBKi5uaQSqGgLlwIjqlQpRnmp4DwxobZjQYHFmMjcwE+gIwJBkTIiayPRy/AoYGcKdcVsJelKATThEa9CcBk8T1yGpiS6ZYxjYCKpi2hVKVcwvbH2wVlXw3yvpsni2Eg2899y96Z+8Sj4FBmEQRjBXDqZUzq1Xjg8edPusqL6B3rsXfim9c6FFUBqjN8vP7WgUKFENM2qL31QwIDAQAB"
+   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt4o5+oAVDm6OAaSL61kEspfS//V9SGruBhADrvidaBI2KeBPJN+DjwtaWAPz1uVrim51xZQQ6ZfmQMih3aXgLAWceMvw3GnacdID+F3cjreNKiSMAq+sEBDEwXyxySNwiCik1y/4QBKi5uaQSqGgLlwIjqlQpRnmp4DwxobZjQYHFmMjcwE+gIwJBkTIiayPRy/AoYGcKdcVsJelKATThEa9CcBk8T1yGpiS6ZYxjYCKpi2hVKVcwvbH2wVlXw3yvpsni2Eg2899y96Z+8Sj4FBmEQRjBXDqZUzq1Xjg8edPusqL6B3rsXfim9c6FFUBqjN8vP7WgUKFENM2qL31QwIDAQAB",
+   "content_scripts": [
+      {
+         "matches": [
+            "https://hsr.hoyoverse.com/gift*",
+            "https://account.hoyoverse.com/login-platform/*"
+         ],
+         "js": [
+            "autologin.js"
+         ],
+         "all_frames": true,
+         "run_at": "document_idle"
+      }
+   ]
 }
